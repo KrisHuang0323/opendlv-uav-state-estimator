@@ -162,13 +162,19 @@
         }        
         
         // Send message to another microservice
-        // opendlv::logic::action::PreviewPoint pPtmessage;
-        // pPtmessage.distance(reference_devY);
-        // od4.send(pPtmessage);
+        cluon::data::TimeStamp sampleTime;
 
-        // opendlv::logic::action::AimDirection aDirmessage;
-        // aDirmessage.azimuthAngle(aimDirection);
-        // od4.send(aDirmessage);
+        opendlv::logic::action::PreviewPoint pPtmessage;
+        pPtmessage.distance(dist_target);
+        od4.send(pPtmessage, sampleTime, 0);
+        pPtmessage.distance(dist_obs);
+        od4.send(pPtmessage, sampleTime, 1);
+
+        opendlv::logic::action::AimDirection aDirmessage;
+        aDirmessage.azimuthAngle(aimDirection_target);
+        od4.send(aDirmessage, sampleTime, 0);
+        aDirmessage.azimuthAngle(aimDirection_obs);
+        od4.send(aDirmessage, sampleTime, 1);
     }
     retCode = 0;
      return retCode;
