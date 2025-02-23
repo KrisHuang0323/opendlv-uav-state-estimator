@@ -1,0 +1,175 @@
+/*
+ * Copyright (C) 2018  Christian Berger
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+ #include "cluon-complete.hpp"
+ #include "opendlv-standard-message-set.hpp"
+ 
+ #include <opencv2/highgui/highgui.hpp>
+ #include <opencv2/imgproc/imgproc.hpp>
+ 
+ #include <cstdint>
+ #include <iostream>
+ #include <memory>
+ #include <mutex>
+ 
+ int32_t main(int32_t argc, char **argv) {
+     int32_t retCode{1};
+     auto cmd = cluon::getCommandlineArguments(argc, argv);
+     if ( (0 == cmd.count("cid")) ) {
+         std::cerr << "You should include the cid to start communicate in OD4Session" << std::endl;
+         return retCode;
+     }
+     
+    std::string const name = (cmd.count("name") != 0) ? cmd["name"] : "video0.i420"; // Or video0.argb
+    uint32_t const width = (cmd.count("width") != 0) ? static_cast<uint32_t>(std::stoi(cmd["width"])) : 640;
+    uint32_t const height = (cmd.count("height") != 0) ? static_cast<uint32_t>(std::stoi(cmd["height"])) : 480;
+    bool const verbose{cmd.count("verbose") != 0};
+
+    // Attach to the shared memory.
+    std::unique_ptr<cluon::SharedMemory> sharedMemory{new cluon::SharedMemory{name}};
+    if (sharedMemory && sharedMemory->valid()) {
+        std::clog << argv[0] << ": Attached to shared memory '" << sharedMemory->name() << " (" << sharedMemory->size() << " bytes)." << std::endl;
+    }
+    else{
+        std::cerr << "Failed to attach to shared memory" << std::endl;
+    }
+
+    // Interface to a running OpenDaVINCI session; here, you can send and receive messages.
+    cluon::OD4Session od4{static_cast<uint16_t>(std::stoi(cmd["cid"]))};
+
+    // Endless loop; end the program by pressing Ctrl-C.
+    while (od4.isRunning()) {
+        cv::Mat img;
+
+        // Wait for a notification of a new frame.
+        sharedMemory->wait();
+
+        // Lock the shared memory.
+        sharedMemory->lock();
+        {
+            // Copy image into cvMat structure.
+            // Be aware of that any code between lock/unlock is blocking
+            // the camera to provide the next frame. Thus, any
+            // computationally heavy algorithms should be placed outside
+            // lock/unlock
+            cv::Mat wrapped(height, width, CV_8UC4, sharedMemory->data());
+            img = wrapped.clone();
+        }
+        sharedMemory->unlock();
+
+        // TODO: Do something with the frame.
+        cv::Mat hsv;
+        cv::cvtColor(img, hsv, cv::COLOR_BGR2HSV);
+        
+        cv::Mat target_object;
+        cv::Mat obstacle_object;
+        cv::inRange(hsv, cv::Scalar(55,245,245), cv::Scalar(65,255,255), target_object);
+        cv::inRange(hsv, cv::Scalar(125,245,245), cv::Scalar(155,255,255), obstacle_object);
+
+        std::vector<std::vector<cv::Point>> contours_target;
+        cv::findContours(target_object, contours_target, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+        std::vector<cv::Point> Poly;
+        std::vector<cv::Point> Hull;
+        float center_x_target{img.cols / 2};
+        float center_y_target{img.rows};
+        float dist_target{0.0f};
+        float aimDirection_target{0.0f};
+        if ( contours_target.size() > 0 ){
+            cv::approxPolyDP(contours_target[0],Poly,cv::arcLength(contours_target[0],true)*0.04,true);
+            cv::convexHull(Poly,Hull);
+            cv::Moments M = cv::moments(Hull);
+            if ( Hull.size() < 3 ){
+                center_x_target = Hull[0].x;
+                center_y_target = Hull[0].y;
+            }
+            else{
+                center_x_target = static_cast<float>(M.m10 / (M.m00 + 1e-5));
+                center_y_target = static_cast<float>(M.m01 / (M.m00 + 1e-5));
+            }
+            cv::Rect IndicateRect = cv::boundingRect(Hull);
+            cv::rectangle(img, cv::Point(IndicateRect.x,IndicateRect.y), cv::Point(IndicateRect.x + IndicateRect.width,IndicateRect.y + IndicateRect.height), cv::Scalar(255,0,0), 5);
+            
+            // Calculate distance
+            dist_target = std::sqrt(std::pow(img.cols / 2 - center_x_target,2) + std::pow(img.rows - center_y_target,2));
+
+            // Calculate aim direction
+            aimDirection_target = std::atan2(img.cols / 2 - center_x_target,img.rows - center_y_target);
+        }
+
+        std::vector<std::vector<cv::Point>> contours_obstacle;
+        cv::findContours(obstacle_object, contours_obstacle, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+        float center_x_obs{img.cols / 2};
+        float center_y_obs{img.rows};
+        float dist_obs{0.0f};
+        float aimDirection_obs{0.0f};
+        if ( contours_obstacle.size() > 0 ){
+            cv::approxPolyDP(contours_obstacle[0],Poly,cv::arcLength(contours_obstacle[0],true)*0.04,true);
+            cv::convexHull(Poly,Hull);
+            cv::Moments M = cv::moments(Hull);
+            if ( Hull.size() < 3 ){
+                center_x_obs = Hull[0].x;
+                center_y_obs = Hull[0].y;
+            }
+            else{
+                center_x_obs = static_cast<float>(M.m10 / (M.m00 + 1e-5));
+                center_y_obs = static_cast<float>(M.m01 / (M.m00 + 1e-5));
+            }
+            cv::Rect IndicateRect = cv::boundingRect(Hull);
+            cv::rectangle(img, cv::Point(IndicateRect.x,IndicateRect.y), cv::Point(IndicateRect.x + IndicateRect.width,IndicateRect.y + IndicateRect.height), cv::Scalar(0,0,255), 5);
+        
+            // Calculate distance
+            dist_obs = std::sqrt(std::pow(img.cols / 2 - center_x_obs,2) + std::pow(img.rows - center_y_obs,2));
+
+            // Calculate aim direction
+            aimDirection_obs = std::atan2(img.cols / 2 - center_x_obs,img.rows - center_y_obs);
+        }
+
+        if (verbose){
+            if ( contours_target.size() > 0 ){
+                cv::line(img,cv::Point2f(img.cols / 2,img.rows),cv::Point2f(center_x_target,center_y_target),cv::Scalar(0,255,0));
+                cv::putText(img, "Dist target: " + std::to_string(dist_target)
+                , cv::Point(img.cols / 2,img.rows - 40), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0));
+                cv::putText(img, "Aim direction target: " + std::to_string(aimDirection_target)
+                , cv::Point(img.cols / 2,img.rows - 20), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,255,0)); 
+            }
+
+            if ( contours_obstacle.size() > 0 ){
+                cv::line(img,cv::Point2f(img.cols / 2,img.rows),cv::Point2f(center_x_obs,center_y_obs),cv::Scalar(0,0,255));      
+                cv::putText(img, "Dist obs: " + std::to_string(dist_obs)
+                , cv::Point(img.cols / 2,img.rows - 80), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255));
+                cv::putText(img, "Aim direction obs: " + std::to_string(aimDirection_obs)
+                , cv::Point(img.cols / 2,img.rows - 60), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255));  
+            }
+
+            cv::imshow("Image: ", img);
+            // cv::imshow("Cone: ", img);
+            // cv::imshow("Yellow Cone being thresholded: ", th_img);
+            cv::waitKey(5);
+        }        
+        
+        // Send message to another microservice
+        // opendlv::logic::action::PreviewPoint pPtmessage;
+        // pPtmessage.distance(reference_devY);
+        // od4.send(pPtmessage);
+
+        // opendlv::logic::action::AimDirection aDirmessage;
+        // aDirmessage.azimuthAngle(aimDirection);
+        // od4.send(aDirmessage);
+    }
+    retCode = 0;
+     return retCode;
+ } 
