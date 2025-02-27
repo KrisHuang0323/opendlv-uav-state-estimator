@@ -86,8 +86,8 @@
         std::vector<cv::Point> Hull;
         float center_x_target{img.cols / 2};
         float center_y_target{img.rows};
-        float dist_target{0.0f};
-        float aimDirection_target{0.0f};
+        float dist_target{-1.0f};
+        float aimDirection_target{-4.0f};
         if ( contours_target.size() > 0 ){
             cv::approxPolyDP(contours_target[0],Poly,cv::arcLength(contours_target[0],true)*0.04,true);
             cv::convexHull(Poly,Hull);
@@ -114,8 +114,8 @@
         cv::findContours(obstacle_object, contours_obstacle, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
         float center_x_obs{img.cols / 2};
         float center_y_obs{img.rows};
-        float dist_obs{0.0f};
-        float aimDirection_obs{0.0f};
+        float dist_obs{-1.0f};
+        float aimDirection_obs{-4.0f};
         if ( contours_obstacle.size() > 0 ){
             cv::approxPolyDP(contours_obstacle[0],Poly,cv::arcLength(contours_obstacle[0],true)*0.04,true);
             cv::convexHull(Poly,Hull);
