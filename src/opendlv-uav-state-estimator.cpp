@@ -77,8 +77,10 @@
         
         cv::Mat target_object;
         cv::Mat obstacle_object;
+        cv::Mat chpad_object;
         cv::inRange(hsv, cv::Scalar(55,245,245), cv::Scalar(65,255,255), target_object);
         cv::inRange(hsv, cv::Scalar(125,245,245), cv::Scalar(155,255,255), obstacle_object);
+        cv::inRange(hsv, cv::Scalar(100, 245,245), cv::Scalar(140, 255, 255), chpad_object);
 
         std::vector<std::vector<cv::Point>> contours_target;
         cv::findContours(target_object, contours_target, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
@@ -138,6 +140,38 @@
             aimDirection_obs = std::atan2(img.cols / 2 - center_x_obs,img.rows - center_y_obs);
         }
 
+        std::vector<std::vector<cv::Point>> contours_chpad;
+        cv::findContours(chpad_object, contours_chpad, cv::RETR_EXTERNAL, cv::CHAIN_APPROX_SIMPLE);
+        float center_x_chpad{img.cols / 2};
+        float center_y_chpad{img.rows};
+        float dist_chpad{-1.0f};
+        float aimDirection_chpad{-4.0f};
+        if ( contours_chpad.size() > 0 ){
+            cv::approxPolyDP(contours_chpad[0],Poly,cv::arcLength(contours_chpad[0],true)*0.04,true);
+            cv::convexHull(Poly,Hull);
+            cv::Moments M = cv::moments(Hull);
+            // float area = cv::contourArea(Hull);
+            // if ( area > 100.0f ){
+            {
+                if ( Hull.size() < 3 ){
+                    center_x_chpad = Hull[0].x;
+                    center_y_chpad = Hull[0].y;
+                }
+                else{
+                    center_x_chpad = static_cast<float>(M.m10 / (M.m00 + 1e-5));
+                    center_y_chpad = static_cast<float>(M.m01 / (M.m00 + 1e-5));
+                }
+                cv::Rect IndicateRect = cv::boundingRect(Hull);
+                cv::rectangle(img, cv::Point(IndicateRect.x,IndicateRect.y), cv::Point(IndicateRect.x + IndicateRect.width,IndicateRect.y + IndicateRect.height), cv::Scalar(0,255,0), 5);
+                
+                // Calculate distance
+                dist_chpad = std::sqrt(std::pow(img.cols / 2 - center_x_chpad,2) + std::pow(img.rows - center_y_chpad,2));
+    
+                // Calculate aim direction
+                aimDirection_chpad = std::atan2(img.cols / 2 - center_x_chpad,img.rows - center_y_chpad);
+            }
+        }
+
         if (verbose){
             if ( contours_target.size() > 0 ){
                 cv::line(img,cv::Point2f(img.cols / 2,img.rows),cv::Point2f(center_x_target,center_y_target),cv::Scalar(0,255,0));
@@ -155,6 +189,14 @@
                 , cv::Point(img.cols / 2,img.rows - 60), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255));  
             }
 
+            if ( contours_chpad.size() > 0 ){
+                cv::line(img,cv::Point2f(img.cols / 2,img.rows),cv::Point2f(center_x_chpad,center_y_chpad),cv::Scalar(0,0,255));      
+                cv::putText(img, "Dist chpad: " + std::to_string(dist_chpad)
+                , cv::Point(img.cols / 2,img.rows - 120), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255));
+                cv::putText(img, "Aim direction chpad: " + std::to_string(aimDirection_chpad)
+                , cv::Point(img.cols / 2,img.rows - 100), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0,0,255));  
+            }
+
             cv::imshow("Image: ", img);
             // cv::imshow("Cone: ", img);
             // cv::imshow("Yellow Cone being thresholded: ", th_img);
@@ -169,12 +211,16 @@
         od4.send(pPtmessage, sampleTime, 0);
         pPtmessage.distance(dist_obs);
         od4.send(pPtmessage, sampleTime, 1);
+        pPtmessage.distance(dist_chpad);
+        od4.send(pPtmessage, sampleTime, 2);
 
         opendlv::logic::action::AimDirection aDirmessage;
         aDirmessage.azimuthAngle(aimDirection_target);
         od4.send(aDirmessage, sampleTime, 0);
         aDirmessage.azimuthAngle(aimDirection_obs);
         od4.send(aDirmessage, sampleTime, 1);
+        aDirmessage.azimuthAngle(aimDirection_chpad);
+        od4.send(aDirmessage, sampleTime, 2);
     }
     retCode = 0;
      return retCode;
