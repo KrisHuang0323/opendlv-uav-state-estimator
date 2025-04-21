@@ -136,6 +136,20 @@
     // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
     od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistance);
 
+    std::atomic<int16_t> nTargetFoundTimer{0};
+    auto onTargetStateRead = [&nTargetFoundTimer](cluon::data::Envelope &&env){
+        auto senderStamp = env.senderStamp();
+        // Now, we unpack the cluon::data::Envelope to get the desired DistanceReading.
+        opendlv::logic::sensation::TargetFoundState tState = cluon::extractMessage<opendlv::logic::sensation::TargetFoundState>(std::move(env));
+        // Store distance readings.
+       //  std::lock_guard<std::mutex> lck(distancesMutex);
+       if ( senderStamp == 0 ){
+            nTargetFoundTimer = tState.target_found_count();
+       }
+    };
+    // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
+    od4.dataTrigger(opendlv::logic::sensation::TargetFoundState::ID(), onTargetStateRead);
+
     // Endless loop; end the program by pressing Ctrl-C.    
     bool isCloseToBall = false;
     int nTooCloseToBallCount = 0;
@@ -149,7 +163,6 @@
     auto closeStaticObsStartTime = std::chrono::high_resolution_clock::now();
     auto closeStaticObsEndTime = std::chrono::high_resolution_clock::now();  
     
-    int16_t nTargetFoundTimer{0};
     int16_t isChpadFound{0};
     while (od4.isRunning()) {
         cv::Mat img;
@@ -393,16 +406,7 @@
         }
 
         // Find out the target found timer   
-        if ( cur_pos.x != -4.0 && cur_pos.y != -4.0 && target_pos.x != -4.0 && target_pos.y != -4.0 ){
-            float dist = std::sqrt(std::pow(cur_pos.x - target_pos.x,2) + std::pow(cur_pos.y - target_pos.y,2));
-            float dist_1 = std::sqrt(std::pow(cur_pos.x - target1_pos.x,2) + std::pow(cur_pos.y - target1_pos.y,2));
-            if ( dist <= 0.3f ){
-                nTargetFoundTimer += 1;
-            }
-            else if ( dist_1 <= 0.3f && maptype == 1 ){
-                nTargetFoundTimer += 1;     
-            }
-    
+        if ( cur_pos.x != -4.0 && cur_pos.y != -4.0 ){    
             float dist_ch = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
             if ( dist_ch <= 0.10f ){
                 isChpadFound = 1;
