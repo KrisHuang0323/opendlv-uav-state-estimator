@@ -83,10 +83,10 @@
         float y;
     };
     std::mutex stateMutex;
-    cfPos cur_pos{0.0f, 0.0f};
-    cfPos target_pos{0.0f, 0.0f};
-    cfPos target1_pos{0.0f, 0.0f};
-    cfPos ball_pos{0.0f, 0.0f};
+    cfPos cur_pos{-4.0f, -4.0f};
+    cfPos target_pos{-4.0f, -4.0f};
+    cfPos target1_pos{-4.0f, -4.0f};
+    cfPos ball_pos{-4.0f, -4.0f};
     int FRAME_ID = 0;
     auto onFrame{[&cur_pos, &target_pos, &target1_pos, &ball_pos, &stateMutex, &maptype](cluon::data::Envelope &&envelope)
     {
@@ -324,37 +324,39 @@
         // Estimate whether too close to ball position here
         opendlv::logic::sensation::RewardRecord rRewardmessage;
         if ( dist_obs > -1.0f ){      
-            float dist = std::sqrt(std::pow(cur_pos.x - ball_pos.x,2) + std::pow(cur_pos.y - ball_pos.y,2));
-            if ( dist <= 0.05f ){
-                if ( isCloseToBall == false ){
-                    std::cout << "Too close to the ball!!" << std::endl;
-                    auto closeBallStartTime = std::chrono::high_resolution_clock::now();
-                    isCloseToBall = true;
-                    nTooCloseToBallCount += 1;
-                }
+            if ( cur_pos.x == -4.0 || cur_pos.y == -4.0 || ball_pos.x == -4.0 || ball_pos.y == -4.0 ){
+                float dist = std::sqrt(std::pow(cur_pos.x - ball_pos.x,2) + std::pow(cur_pos.y - ball_pos.y,2));
+                if ( dist <= 0.05f ){
+                    if ( isCloseToBall == false ){
+                        std::cout << "Too close to the ball!!" << std::endl;
+                        auto closeBallStartTime = std::chrono::high_resolution_clock::now();
+                        isCloseToBall = true;
+                        nTooCloseToBallCount += 1;
+                    }
+                }            
+                else if ( isCloseToBall ){
+                    closeBallEndTime = std::chrono::high_resolution_clock::now();
+                    const std::chrono::duration<double> elapsed = closeBallEndTime - closeBallStartTime;
+                    auto start_time_t = std::chrono::system_clock::to_time_t(
+                        std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallStartTime)
+                    );
+                    auto end_time_t = std::chrono::system_clock::to_time_t(
+                        std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallEndTime)
+                    );
+        
+                    std::cout <<" Close ball with start time: " << std::ctime(&start_time_t) << std::endl;
+                    std::cout <<" , close ball end time: " << std::ctime(&end_time_t) << std::endl;
+                    std::cout <<" , close ball current elapsed: " << elapsed.count() << " seconds(s)" << std::endl;
+
+                    ball_Count += elapsed.count();
+                    std::cout <<" , close ball average elapsed: " << ball_Count / nTooCloseToBallCount << " seconds(s)" << std::endl;
+                    std::cout <<" , so far has close to ball for " << nTooCloseToBallCount << " times" << std::endl;
+
+                    rRewardmessage.too_close_ball_timer(ball_Count / nTooCloseToBallCount);
+                    rRewardmessage.too_close_ball_count(nTooCloseToBallCount);
+                    isCloseToBall = false;
+                }   
             }            
-            else if ( isCloseToBall ){
-                closeBallEndTime = std::chrono::high_resolution_clock::now();
-                const std::chrono::duration<double> elapsed = closeBallEndTime - closeBallStartTime;
-                auto start_time_t = std::chrono::system_clock::to_time_t(
-                    std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallStartTime)
-                );
-                auto end_time_t = std::chrono::system_clock::to_time_t(
-                    std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallEndTime)
-                );
-    
-                std::cout <<" Close ball with start time: " << std::ctime(&start_time_t) << std::endl;
-                std::cout <<" , close ball end time: " << std::ctime(&end_time_t) << std::endl;
-                std::cout <<" , close ball current elapsed: " << elapsed.count() << " seconds(s)" << std::endl;
-
-                ball_Count += elapsed.count();
-                std::cout <<" , close ball average elapsed: " << ball_Count / nTooCloseToBallCount << " seconds(s)" << std::endl;
-                std::cout <<" , so far has close to ball for " << nTooCloseToBallCount << " times" << std::endl;
-
-                rRewardmessage.too_close_ball_timer(ball_Count / nTooCloseToBallCount);
-                rRewardmessage.too_close_ball_count(nTooCloseToBallCount);
-                isCloseToBall = false;
-            }   
         }
 
         // Estimate whether too close to some obstacles
@@ -390,25 +392,28 @@
             isCloseToStaticObs = false;
         }
 
-        // Find out the target found timer
-        float dist = std::sqrt(std::pow(cur_pos.x - target_pos.x,2) + std::pow(cur_pos.y - target_pos.y,2));
-        float dist_1 = std::sqrt(std::pow(cur_pos.x - target1_pos.x,2) + std::pow(cur_pos.y - target1_pos.y,2));
-        if ( dist <= 0.3f ){
-            nTargetFoundTimer += 1;
+        // Find out the target found timer   
+        if ( cur_pos.x != -4.0 && cur_pos.y != -4.0 && target_pos.x != -4.0 && target_pos.y != -4.0 ){
+            float dist = std::sqrt(std::pow(cur_pos.x - target_pos.x,2) + std::pow(cur_pos.y - target_pos.y,2));
+            float dist_1 = std::sqrt(std::pow(cur_pos.x - target1_pos.x,2) + std::pow(cur_pos.y - target1_pos.y,2));
+            if ( dist <= 0.3f ){
+                nTargetFoundTimer += 1;
+            }
+            else if ( dist_1 <= 0.3f && maptype == 1 ){
+                nTargetFoundTimer += 1;     
+            }
+    
+            float dist_ch = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
+            if ( dist_ch <= 0.10f ){
+                isChpadFound = 1;
+            }
+            else{
+                isChpadFound = 0;
+            }
+            rRewardmessage.target_found_count(nTargetFoundTimer);
+            rRewardmessage.is_chpad_found(isChpadFound);
+            // std::cout << "Target found: " << nTargetFoundTimer << ", is Chpad found: " << isChpadFound << std::endl;
         }
-        else if ( dist_1 <= 0.3f && maptype == 1 ){
-            nTargetFoundTimer += 1;     
-        }
-
-        float dist_ch = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
-        if ( dist_ch <= 0.10f ){
-            isChpadFound = 1;
-        }
-        else{
-            isChpadFound = 0;
-        }
-        rRewardmessage.target_found_count(nTargetFoundTimer);
-        rRewardmessage.is_chpad_found(isChpadFound);
         od4.send(rRewardmessage, sampleTime, 0);
     }
 
