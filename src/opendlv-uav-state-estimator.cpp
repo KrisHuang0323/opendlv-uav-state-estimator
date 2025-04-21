@@ -35,30 +35,30 @@
      }
 
      int16_t maptype{0};
-     if ( (0 == commandlineArguments.count("maptype")) ) {
+     if ( (0 == cmd.count("maptype")) ) {
          std::cerr << "You should include the maptype to start..." << std::endl;
          return retCode;
      }
      else{
-         maptype = static_cast<int16_t>(std::stoi(commandlineArguments["maptype"]));
+         maptype = static_cast<int16_t>(std::stoi(cmd["maptype"]));
      }
 
      float chpadx{0.0f};
-     if ( (0 == commandlineArguments.count("chpadx")) ) {
+     if ( (0 == cmd.count("chpadx")) ) {
          std::cerr << "You should include the chpadx to start..." << std::endl;
          return retCode;
      }
      else{
-         chpadx = static_cast<float>(std::stof(commandlineArguments["chpadx"]));
+         chpadx = static_cast<float>(std::stof(cmd["chpadx"]));
      }
 
      float chpady{0.0f};
-     if ( (0 == commandlineArguments.count("chpady")) ) {
+     if ( (0 == cmd.count("chpady")) ) {
          std::cerr << "You should include the chpady to start..." << std::endl;
          return retCode;
      }
      else{
-         chpady = static_cast<float>(std::stof(commandlineArguments["chpady"]));
+         chpady = static_cast<float>(std::stof(cmd["chpady"]));
      }
      
     std::string const name = (cmd.count("name") != 0) ? cmd["name"] : "video0.i420"; // Or video0.argb
@@ -137,7 +137,7 @@
         }
     };
     // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
-    od4->dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistance);
+    od4.dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistance);
 
     // Endless loop; end the program by pressing Ctrl-C.    
     bool isCloseToBall = false;
@@ -403,8 +403,8 @@
             nTargetFoundTimer += 1;     
         }
 
-        float dist_chpad = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
-        if ( dist_chpad <= 0.10f ){
+        float dist_ch = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
+        if ( dist_ch <= 0.10f ){
             isChpadFound = 1;
         }
         else{
@@ -412,8 +412,8 @@
         }
         rRewardmessage.target_found_count(nTargetFoundTimer);
         rRewardmessage.is_chpad_found(isChpadFound);
+        od4.send(rRewardmessage, sampleTime, 0);
     }
-    od4.send(rRewardmessage, sampleTime, 0);
 
     retCode = 0;
      return retCode;
