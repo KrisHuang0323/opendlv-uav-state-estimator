@@ -33,6 +33,33 @@
          std::cerr << "You should include the cid to start communicate in OD4Session" << std::endl;
          return retCode;
      }
+
+     int16_t maptype{0};
+     if ( (0 == commandlineArguments.count("maptype")) ) {
+         std::cerr << "You should include the maptype to start..." << std::endl;
+         return retCode;
+     }
+     else{
+         maptype = static_cast<int16_t>(std::stoi(commandlineArguments["maptype"]));
+     }
+
+     float chpadx{0.0f};
+     if ( (0 == commandlineArguments.count("chpadx")) ) {
+         std::cerr << "You should include the chpadx to start..." << std::endl;
+         return retCode;
+     }
+     else{
+         chpadx = static_cast<float>(std::stof(commandlineArguments["chpadx"]));
+     }
+
+     float chpady{0.0f};
+     if ( (0 == commandlineArguments.count("chpady")) ) {
+         std::cerr << "You should include the chpady to start..." << std::endl;
+         return retCode;
+     }
+     else{
+         chpady = static_cast<float>(std::stof(commandlineArguments["chpady"]));
+     }
      
     std::string const name = (cmd.count("name") != 0) ? cmd["name"] : "video0.i420"; // Or video0.argb
     uint32_t const width = (cmd.count("width") != 0) ? static_cast<uint32_t>(std::stoi(cmd["width"])) : 640;
@@ -51,7 +78,82 @@
     // Interface to a running OpenDaVINCI session; here, you can send and receive messages.
     cluon::OD4Session od4{static_cast<uint16_t>(std::stoi(cmd["cid"]))};
 
-    // Endless loop; end the program by pressing Ctrl-C.
+    struct cfPos {
+        float x;
+        float y;
+    };
+    std::mutex stateMutex;
+    cfPos cur_pos{0.0f, 0.0f};
+    cfPos target_pos{0.0f, 0.0f};
+    cfPos target1_pos{0.0f, 0.0f};
+    cfPos ball_pos{0.0f, 0.0f};
+    int FRAME_ID = 0;
+    auto onFrame{[&cur_pos, &target_pos, &target1_pos, &ball_pos, &stateMutex, &maptype](cluon::data::Envelope &&envelope)
+    {
+        uint32_t const senderStamp = envelope.senderStamp();
+        auto frame = cluon::extractMessage<opendlv::sim::Frame>(std::move(envelope));
+        if (FRAME_ID == senderStamp) {
+        }
+
+        std::lock_guard<std::mutex> lck(stateMutex);
+        switch (senderStamp) {
+            case 0: 
+                cur_pos.x = frame.x();
+                cur_pos.y = frame.y();
+                break;
+            case 1: 
+                target_pos.x = frame.x();
+                target_pos.y = frame.y();
+                break;
+            case 2: 
+                ball_pos.x = frame.x();
+                ball_pos.y = frame.y();
+                break;
+            case 3:
+                if ( maptype == 1 ){
+                    target1_pos.x = frame.x();
+                    target1_pos.y = frame.y();
+                }
+                break;
+        }
+    }};
+    od4.dataTrigger(opendlv::sim::Frame::ID(), onFrame);
+
+    std::atomic<float> front{0};
+    std::atomic<float> rear{0};
+    std::atomic<float> left{0};
+    std::atomic<float> right{0};
+    auto onDistance = [&front, &rear, &left, &right](cluon::data::Envelope &&env){
+        auto senderStamp = env.senderStamp();
+        // Now, we unpack the cluon::data::Envelope to get the desired DistanceReading.
+        opendlv::proxy::DistanceReading dr = cluon::extractMessage<opendlv::proxy::DistanceReading>(std::move(env));
+        // Store distance readings.
+       //  std::lock_guard<std::mutex> lck(distancesMutex);
+        switch (senderStamp) {
+            case 0: front = dr.distance(); break;
+            case 1: rear = dr.distance(); break;
+            case 2: left = dr.distance(); break;
+            case 3: right = dr.distance(); break;
+        }
+    };
+    // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
+    od4->dataTrigger(opendlv::proxy::DistanceReading::ID(), onDistance);
+
+    // Endless loop; end the program by pressing Ctrl-C.    
+    bool isCloseToBall = false;
+    int nTooCloseToBallCount = 0;
+    double ball_Count = 0.0f;
+    auto closeBallStartTime = std::chrono::high_resolution_clock::now();
+    auto closeBallEndTime = std::chrono::high_resolution_clock::now();
+
+    bool isCloseToStaticObs = false;
+    int nTooCloseToStaticObsCount = 0;
+    double staticObs_Count = 0.0f;
+    auto closeStaticObsStartTime = std::chrono::high_resolution_clock::now();
+    auto closeStaticObsEndTime = std::chrono::high_resolution_clock::now();  
+    
+    int16_t nTargetFoundTimer{0};
+    int16_t isChpadFound{0};
     while (od4.isRunning()) {
         cv::Mat img;
 
@@ -221,7 +323,98 @@
         od4.send(aDirmessage, sampleTime, 1);
         aDirmessage.azimuthAngle(aimDirection_chpad);
         od4.send(aDirmessage, sampleTime, 2);
+
+        // Estimate whether too close to ball position here
+        opendlv::logic::sensation::RewardRecord rRewardmessage;
+        if ( dist_obs > -1.0f ){      
+            float dist = std::sqrt(std::pow(cur_pos.x - ball_pos.x,2) + std::pow(cur_pos.y - ball_pos.y,2));
+            if ( dist <= 0.05f ){
+                if ( isCloseToBall == false ){
+                    std::cout << "Too close to the ball!!" << std::endl;
+                    auto closeBallStartTime = std::chrono::high_resolution_clock::now();
+                    isCloseToBall = true;
+                    nTooCloseToBallCount += 1;
+                }
+            }            
+            else if ( isCloseToBall ){
+                closeBallEndTime = std::chrono::high_resolution_clock::now();
+                const std::chrono::duration<double> elapsed = closeBallEndTime - closeBallStartTime;
+                auto start_time_t = std::chrono::system_clock::to_time_t(
+                    std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallStartTime)
+                );
+                auto end_time_t = std::chrono::system_clock::to_time_t(
+                    std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeBallEndTime)
+                );
+    
+                std::cout <<" Close ball with start time: " << std::ctime(&start_time_t) << std::endl;
+                std::cout <<" , close ball end time: " << std::ctime(&end_time_t) << std::endl;
+                std::cout <<" , close ball current elapsed: " << elapsed.count() << " seconds(s)" << std::endl;
+
+                ball_Count += elapsed.count();
+                std::cout <<" , close ball average elapsed: " << ball_Count / nTooCloseToBallCount << " seconds(s)" << std::endl;
+                std::cout <<" , so far has close to ball for " << nTooCloseToBallCount << " times" << std::endl;
+
+                rRewardmessage.too_close_ball_timer(ball_Count / nTooCloseToBallCount);
+                rRewardmessage.too_close_ball_count(nTooCloseToBallCount);
+                isCloseToBall = false;
+            }   
+        }
+
+        // Estimate whether too close to some obstacles
+        if ( (front <= 0.05f || rear <= 0.05f || left <= 0.05f || right <= 0.05f) ){
+            if ( isCloseToStaticObs == false ){
+                std::cout << "Too close to static obstacles!!" << std::endl;
+                std::cout << "Front: " << front << ", Rear: " << rear << ", Left: " << left << ", Right: " << right << std::endl;
+                closeStaticObsStartTime = std::chrono::high_resolution_clock::now();
+                isCloseToStaticObs = true;
+                nTooCloseToStaticObsCount += 1;
+            }
+        }
+        else if ( isCloseToStaticObs ){
+            closeStaticObsEndTime = std::chrono::high_resolution_clock::now();
+            const std::chrono::duration<double> elapsed = closeStaticObsEndTime - closeStaticObsStartTime;
+            auto start_time_t = std::chrono::system_clock::to_time_t(
+                std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeStaticObsStartTime)
+            );
+            auto end_time_t = std::chrono::system_clock::to_time_t(
+                std::chrono::time_point_cast<std::chrono::system_clock::duration>(closeStaticObsEndTime)
+            );
+
+            std::cout <<" Close static Obs with start time: " << std::ctime(&start_time_t) << std::endl;
+            std::cout <<" , static obs end time: " << std::ctime(&end_time_t) << std::endl;
+            std::cout <<" , current static obs elapsed: " << elapsed.count() << " seconds(s)" << std::endl;
+
+            staticObs_Count += elapsed.count();
+            std::cout <<" , average static obs elapsed: " << staticObs_Count / nTooCloseToStaticObsCount << " seconds(s)" << std::endl;
+            std::cout <<" , so far has close to static obs for " << nTooCloseToStaticObsCount << " times" << std::endl;
+
+            rRewardmessage.too_close_staticobs_timer(staticObs_Count / nTooCloseToStaticObsCount);
+            rRewardmessage.too_close_staticobs_count(nTooCloseToStaticObsCount);
+            isCloseToStaticObs = false;
+        }
+
+        // Find out the target found timer
+        float dist = std::sqrt(std::pow(cur_pos.x - target_pos.x,2) + std::pow(cur_pos.y - target_pos.y,2));
+        float dist_1 = std::sqrt(std::pow(cur_pos.x - target1_pos.x,2) + std::pow(cur_pos.y - target1_pos.y,2));
+        if ( dist <= 0.3f ){
+            nTargetFoundTimer += 1;
+        }
+        else if ( dist_1 <= 0.3f && maptype == 1 ){
+            nTargetFoundTimer += 1;     
+        }
+
+        float dist_chpad = std::sqrt(std::pow(cur_pos.x - chpadx,2) + std::pow(cur_pos.y - chpady,2));
+        if ( dist_chpad <= 0.10f ){
+            isChpadFound = 1;
+        }
+        else{
+            isChpadFound = 0;
+        }
+        rRewardmessage.target_found_count(nTargetFoundTimer);
+        rRewardmessage.is_chpad_found(isChpadFound);
     }
+    od4.send(rRewardmessage, sampleTime, 0);
+
     retCode = 0;
      return retCode;
  } 

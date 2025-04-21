@@ -368,6 +368,23 @@ message opendlv.logic.action.CrazyFlieCommand [id = 1192] {
   float y [id = 2];
   float z [id = 3];
   float yaw [id = 4];
-  float height [id = 5];
-  float time [id = 6];
+  float vx [id = 5];
+  float vy [id = 6];
+  float yawRate [id = 7];
+  float height [id = 8];
+  float time [id = 9];
+}
+
+message opendlv.logic.sensation.CrazyFlieState [id = 1193] {
+  float cur_yaw [id = 1];
+  float battery_state [id = 2];
+}
+
+message opendlv.logic.sensation.RewardRecord [id = 1194] {
+  float too_close_ball_timer [id = 1];
+  uint16 too_close_ball_count [id = 2];
+  float too_close_staticobs_timer [id = 3];
+  uint16 too_close_staticobs_count [id = 4];
+  uint16 target_found_count [id = 5];
+  uint16 is_chpad_found [id = 6];
 }
