@@ -92,9 +92,6 @@
     {
         uint32_t const senderStamp = envelope.senderStamp();
         auto frame = cluon::extractMessage<opendlv::sim::Frame>(std::move(envelope));
-        if (FRAME_ID == senderStamp) {
-        }
-
         std::lock_guard<std::mutex> lck(stateMutex);
         switch (senderStamp) {
             case 0: 
