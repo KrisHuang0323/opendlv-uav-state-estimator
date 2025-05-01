@@ -365,12 +365,12 @@
                     std::cout <<" , close ball average elapsed: " << ball_Count / nTooCloseToBallCount << " seconds(s)" << std::endl;
                     std::cout <<" , so far has close to ball for " << nTooCloseToBallCount << " times" << std::endl;
 
-                    rRewardmessage.too_close_ball_timer(ball_Count / nTooCloseToBallCount);
-                    rRewardmessage.too_close_ball_count(nTooCloseToBallCount);
                     isCloseToBall = false;
                 }   
             }            
         }
+        rRewardmessage.too_close_ball_timer(ball_Count / nTooCloseToBallCount);
+        rRewardmessage.too_close_ball_count(nTooCloseToBallCount);
 
         // Estimate whether too close to some obstacles
         if ( (front <= 0.05f || rear <= 0.05f || left <= 0.05f || right <= 0.05f) ){
@@ -400,10 +400,10 @@
             std::cout <<" , average static obs elapsed: " << staticObs_Count / nTooCloseToStaticObsCount << " seconds(s)" << std::endl;
             std::cout <<" , so far has close to static obs for " << nTooCloseToStaticObsCount << " times" << std::endl;
 
-            rRewardmessage.too_close_staticobs_timer(staticObs_Count / nTooCloseToStaticObsCount);
-            rRewardmessage.too_close_staticobs_count(nTooCloseToStaticObsCount);
             isCloseToStaticObs = false;
         }
+        rRewardmessage.too_close_staticobs_timer(staticObs_Count / nTooCloseToStaticObsCount);
+        rRewardmessage.too_close_staticobs_count(nTooCloseToStaticObsCount);
 
         // Find out the target found timer   
         if ( cur_pos.x != -4.0 && cur_pos.y != -4.0 ){    
