@@ -150,6 +150,24 @@
     // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
     od4.dataTrigger(opendlv::logic::sensation::TargetFoundState::ID(), onTargetStateRead);
 
+    bool taskCompleted = false;
+    auto onCFlagRead = [&taskCompleted](cluon::data::Envelope &&env){
+        auto senderStamp = env.senderStamp();
+        // Now, we unpack the cluon::data::Envelope to get the desired DistanceReading.
+        opendlv::logic::sensation::CompleteFlag cFlagessage = cluon::extractMessage<opendlv::logic::sensation::CompleteFlag>(std::move(env));
+        
+        // Store aim direction readings.
+        //  std::lock_guard<std::mutex> lck(aimDirectionMutex);
+        if ( senderStamp == 0 ){
+            if ( cFlagessage.task_completed() == 1 )
+                taskCompleted = true;
+            else
+                taskCompleted = false;
+        }
+    };
+    // Finally, we register our lambda for the message identifier for opendlv::proxy::DistanceReading.
+    od4.dataTrigger(opendlv::logic::sensation::CompleteFlag::ID(), onCFlagRead);
+
     // Endless loop; end the program by pressing Ctrl-C.    
     bool isCloseToBall = false;
     int nTooCloseToBallCount = 0;
@@ -336,6 +354,19 @@
 
         // Estimate whether too close to ball position here
         opendlv::logic::sensation::RewardRecord rRewardmessage;
+        if ( taskCompleted ){   
+            isCloseToBall = false;
+            nTooCloseToBallCount = 0;
+            ball_Count = 0.0f;
+            closeBallStartTime = std::chrono::high_resolution_clock::now();
+            closeBallEndTime = std::chrono::high_resolution_clock::now();
+        
+            isCloseToStaticObs = false;
+            nTooCloseToStaticObsCount = 0;
+            staticObs_Count = 0.0f;
+            closeStaticObsStartTime = std::chrono::high_resolution_clock::now();
+            closeStaticObsEndTime = std::chrono::high_resolution_clock::now();  
+        }
         if ( dist_obs > -1.0f ){      
             if ( cur_pos.x == -4.0 || cur_pos.y == -4.0 || ball_pos.x == -4.0 || ball_pos.y == -4.0 ){
                 float dist = std::sqrt(std::pow(cur_pos.x - ball_pos.x,2) + std::pow(cur_pos.y - ball_pos.y,2));
